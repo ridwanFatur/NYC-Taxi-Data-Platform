@@ -1,0 +1,7 @@
+# Unit tests only: installed into the notebook kernel by "05. Run Test".
+# (Airflow, Superset and PostgreSQL run in Docker with their own dependencies.)
+pandas>=2.1
+pyarrow>=15
+psycopg2-binary>=2.9
+requests>=2.31
+pytest>=8

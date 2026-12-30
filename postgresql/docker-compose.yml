@@ -1,0 +1,68 @@
+# PostgreSQL 16: warehouse (taxi_dw) + metadata databases for Airflow and Superset.
+# Run from this folder (see notebook "02. Run Postgresql"):  docker compose up -d
+#
+# Everything this stack needs lives in this folder:
+#   ./data  - PGDATA (bind mount, used only by the "postgres" container)
+#   ./init  - roles + databases SQL  (used only by "postgres-setup")
+#   ./sql   - star schema + marts    (used only by "postgres-setup")
+#
+# The network "nyc-taxi-net" is created here; the Airflow and Superset stacks
+# join it as an external network and reach the database at nyc-taxi-postgres:5432.
+name: nyc-taxi-postgresql
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: nyc-taxi-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+    command: >
+      postgres -c shared_buffers=512MB -c work_mem=64MB -c maintenance_work_mem=256MB
+               -c max_wal_size=2GB -c checkpoint_timeout=15min
+    ports:
+      - "${POSTGRES_HOST_PORT}:5432"
+    volumes:
+      - ./data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # One-shot, idempotent: roles + databases, then the star schema and marts.
+  postgres-setup:
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGOPTIONS: "-c client_min_messages=warning"   # hide "already exists, skipping" notices on re-runs
+      ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      ETL_PASSWORD: ${DW_ETL_PASSWORD}
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        PGPASSWORD="$$ADMIN_PASSWORD" psql -U postgres -d postgres -q \
+          -v dw_db='${DW_DB}' \
+          -v dw_etl_user='${DW_ETL_USER}'           -v dw_etl_password='${DW_ETL_PASSWORD}' \
+          -v dw_reader_user='${DW_READER_USER}'     -v dw_reader_password='${DW_READER_PASSWORD}' \
+          -v airflow_db_user='${AIRFLOW_DB_USER}'   -v airflow_db_password='${AIRFLOW_DB_PASSWORD}' \
+          -v superset_db_user='${SUPERSET_DB_USER}' -v superset_db_password='${SUPERSET_DB_PASSWORD}' \
+          -f /init/01-roles-and-databases.sql
+        echo 'roles and databases ready'
+        PGPASSWORD="$$ETL_PASSWORD" psql -U ${DW_ETL_USER} -d ${DW_DB} -v ON_ERROR_STOP=1 -q \
+          -f /sql/schema.sql -f /sql/marts.sql
+        echo 'warehouse schema ready'
+    volumes:
+      - ./init:/init:ro
+      - ./sql:/sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+networks:
+  default:
+    name: nyc-taxi-net

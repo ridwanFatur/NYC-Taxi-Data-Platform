@@ -1,0 +1,56 @@
+# Apache Superset 6.1 with the NYC Taxi dashboard imported as code.
+# Run from this folder (see notebook "04. Run Superset"):  docker compose up -d --build
+# Requires the postgresql stack to be running (network nyc-taxi-net).
+#
+# Config, branding and the dashboard bundle generator are baked into the image
+# (see Dockerfile); this stack has no bind mounts.
+name: nyc-taxi-superset
+
+x-superset-env: &superset-env
+  SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+  SUPERSET_METADATA_DB_URI: postgresql+psycopg2://${SUPERSET_DB_USER}:${SUPERSET_DB_PASSWORD}@${POSTGRES_HOST}:5432/superset
+  SUPERSET_WAREHOUSE_URI: postgresql+psycopg2://${DW_READER_USER}:${DW_READER_PASSWORD}@${POSTGRES_HOST}:5432/${DW_DB}
+  SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER}
+  SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+
+services:
+  # One-shot: metadata DB, admin user, roles, then the dashboard bundle.
+  superset-init:
+    build: .
+    image: nyc-taxi-superset:local
+    environment: *superset-env
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        superset db upgrade
+        superset fab create-admin \
+          --username "$$SUPERSET_ADMIN_USER" --password "$$SUPERSET_ADMIN_PASSWORD" \
+          --firstname Admin --lastname User --email admin@example.com || true   # exists on re-run
+        superset init
+        python /app/bootstrap/build_dashboard_bundle.py --output /tmp/nyc_taxi_dashboard.zip
+        python /app/bootstrap/import_bundle.py --path /tmp/nyc_taxi_dashboard.zip --username "$$SUPERSET_ADMIN_USER"
+        echo 'Superset bootstrap complete'
+    restart: "no"
+
+  superset:
+    image: nyc-taxi-superset:local
+    environment: *superset-env
+    ports:
+      - "${SUPERSET_HOST_PORT}:8088"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8088/health')"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+networks:
+  default:
+    name: nyc-taxi-net
+    external: true

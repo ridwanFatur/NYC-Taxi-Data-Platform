@@ -1,0 +1,11 @@
+# Downloaded and generated data
+data/
+postgresql/data/
+airflow/data/
+airflow/logs/
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/

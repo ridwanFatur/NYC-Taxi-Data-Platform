@@ -1,0 +1,8 @@
+# Most of these ship with the official image already; listed so the ETL's
+# runtime needs are explicit and survive base-image changes.
+apache-airflow-providers-postgres
+apache-airflow-providers-common-sql
+pandas>=2.1
+pyarrow>=15
+psycopg2-binary>=2.9
+requests>=2.31
