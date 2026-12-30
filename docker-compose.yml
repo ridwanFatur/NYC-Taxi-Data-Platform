@@ -1,0 +1,37 @@
+# All-in-one: PostgreSQL + Airflow + Superset in one command (see notebook "06. Run All").
+#   docker compose up -d --build        (from the project root)
+#
+# This file does not copy any service definition. It includes the three
+# per-stack files unchanged; each keeps its own .env, folders and build context:
+#   postgresql/docker-compose.yml  + postgresql/.env
+#   airflow/docker-compose.yml     + airflow/.env
+#   superset/docker-compose.yml    + superset/.env
+#
+# On top of them it only adds what running them together needs:
+#   - start order: Airflow and Superset wait for the database setup to finish
+#   - the network nyc-taxi-net is created here (the Airflow and Superset files
+#     expect it to exist already, because on their own they run after PostgreSQL)
+#
+# Don't run this and the separate stacks at the same time: they use the same
+# container name (nyc-taxi-postgres) and the same ports.
+name: nyc-taxi-platform
+
+include:
+  - path: postgresql/docker-compose.yml
+  - path: airflow/docker-compose.yml
+  - path: superset/docker-compose.yml
+
+services:
+  airflow-init:
+    depends_on:
+      postgres-setup:
+        condition: service_completed_successfully
+  superset-init:
+    depends_on:
+      postgres-setup:
+        condition: service_completed_successfully
+
+networks:
+  default:
+    name: nyc-taxi-net
+    external: false

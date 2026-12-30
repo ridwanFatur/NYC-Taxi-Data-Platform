@@ -39,7 +39,33 @@ The dataset applies the Month filter inside its SQL through Jinja (`filter_value
 
 ## 1. Quick start
 
-Everything runs from five Jupyter notebooks at the project root. Open them in order and run every cell:
+### Option A: everything with one Docker Compose
+
+After downloading the data (notebook `01. Download Data.ipynb`), start PostgreSQL, Airflow and Superset together
+from the project root:
+
+```bash
+docker compose up -d --build      # stop with: docker compose down (data is kept)
+```
+
+or run the notebook **`06. Run All.ipynb`**. It does the same and also:
+- prepares the folders (`AIRFLOW_UID`, copies `data/raw/` into `airflow/data/raw/`),
+- waits until every service is healthy,
+- shows the backfill progress.
+
+The root `docker-compose.yml` doesn't redefine any service. It *includes* `postgresql/`, `airflow/` and `superset/`
+`docker-compose.yml` unchanged, so each stack keeps its own `.env`, folders and Dockerfile. It only adds two things:
+- the start order: Airflow and Superset wait for the database setup,
+- the network `nyc-taxi-net`, which it creates itself.
+
+Use Option A **or** Option B, not both at the same time: they share the container name `nyc-taxi-postgres` and the
+ports. Notebook 06 stops the separate stacks first if they are running.
+
+> On Linux, the plain `docker compose up` needs `AIRFLOW_UID` in `airflow/.env` set to your user id (`id -u`). Notebooks 03 and 06 set it for you.
+
+### Option B: one notebook per component
+
+Open the notebooks in order and run every cell:
 
 | Notebook | What it does |
 |---|---|
@@ -200,7 +226,7 @@ Design decisions:
 - **Months:** 2023-01 and 2023-02, the example given in the brief. The range is configurable.
 - **Revenue = `total_amount`**, which includes surcharges, taxes, tips and tolls. *Fare per mile* uses `fare_amount` only, because that is the metered component.
 - **One Postgres server hosts three databases** (warehouse, Airflow metadata, Superset metadata) to keep the local footprint small. In production these would be separate instances.
-- **One Compose stack per component** (`postgresql/`, `airflow/`, `superset/`), each with its own `.env`. Shared settings (database users and passwords) are repeated in each `.env` and must match `postgresql/.env`. Shared code is copied, not mounted: `airflow/taxi_etl/` (run by the DAG) and `tests/taxi_etl/` (run by the tests) are identical copies, so **after editing one, copy the change into the other**. The last cell of notebook 05 reports any file that differs. The same goes for `postgresql/sql/` and `airflow/sql/`.
+- **One Compose stack per component** (`postgresql/`, `airflow/`, `superset/`), each with its own `.env`. The root `docker-compose.yml` runs all three as one project by including those files unchanged (Compose `include`). Shared settings (database users and passwords) are repeated in each `.env` and must match `postgresql/.env`. Shared code is copied, not mounted: `airflow/taxi_etl/` (run by the DAG) and `tests/taxi_etl/` (run by the tests) are identical copies, so **after editing one, copy the change into the other**. The last cell of notebook 05 reports any file that differs. The same goes for `postgresql/sql/` and `airflow/sql/`.
 - **Hour-grain time dimension; zone IDs used as keys** (see 2.1).
 - **Duplicates** are removed within each 250k-row batch. The TLC feed has effectively none, and a cross-batch check would require holding the whole month in memory.
 - **Airflow 3** with the FAB auth manager for the classic username/password login. The ETL builds its psycopg2 connection from the Airflow connection `taxi_dw`, because recent Postgres hooks may hand back a psycopg 3 connection.
@@ -226,6 +252,8 @@ NYC-Taxi-Data-Platform/
 ├── 03. Run Airflow.ipynb
 ├── 04. Run Superset.ipynb
 ├── 05. Run Test.ipynb                # pip install into the kernel, unit tests
+├── 06. Run All.ipynb                 # Option A: everything with the root docker-compose.yml
+├── docker-compose.yml                # includes the three stacks below unchanged
 ├── postgresql/                       # PostgreSQL stack
 │   ├── docker-compose.yml  .env
 │   ├── init/01-roles-and-databases.sql
